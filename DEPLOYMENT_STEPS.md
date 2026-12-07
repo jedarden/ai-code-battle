@@ -4,7 +4,8 @@ The deployment infrastructure is configured and ready. To complete the deploymen
 
 > **CI note:** GitHub Actions are **disabled across all repos** in this org —
 > `.github/workflows/deploy-pages.yml` is renamed `deploy-pages.yml.disabled` and does not run. Do not
-> re-enable GitHub Actions. CI/CD is Argo Workflows on the `iad-ci` cluster, and secrets are provisioned
+> re-enable GitHub Actions. CI/CD is Argo Workflows on **ardenone-cluster, namespace `ci`** (iad-ci is
+> retired: unschedulable since 2026-11-30, hard stop 2026-12-08 17:00 CT), and secrets are provisioned
 > as SealedSecrets / ExternalSecrets in `jedarden/declarative-config` (synced by ArgoCD) — **never**
 > stored as GitHub repository secrets. See the CI/CD section of `CLAUDE.md`; for the real pattern, look
 > at any `*-sealedsecret.yml` in `declarative-config/k8s/ardenone-cluster/kubernetes-reflector/` (e.g.
@@ -36,8 +37,9 @@ workflow runs in. Model it on the existing `cloudflare-sealedsecret.yml` in
 apexalgo-iad decommission — see `notes/bf-1yj.md`).
 
 ```bash
-# Seal the secret the org's standard way (kubeseal against the iad-ci cluster), then commit the
-# resulting manifest to declarative-config — see CLAUDE.md "CI/CD — Argo Workflows (iad-ci)".
+# Prefer an ExternalSecret on ardenone-cluster backed by openbao-v2
+# (secret/ardenone-cluster/ci/...), committed to declarative-config. Do not seal
+# against iad-ci: it is retired.
 ```
 
 For a one-off local deploy you can instead export the values for `wrangler` (see step 4) — no
@@ -45,22 +47,21 @@ SealedSecret required.
 
 ### 3. Deploy via Argo Workflows
 
-Submit a Cloudflare-Pages-deploy workflow to the `iad-ci` cluster (the org's CI system; the
-`website-build` template is an example of a Pages-deploy workflow):
+CI runs on the ardenone-cluster Argo Workflows `ci` lane: the shared
+`argo-ci-templates` library is vendored under
+`declarative-config/k8s/ardenone-cluster/ci/`, and one Sensor
+(`k8s/ardenone-cluster/argo-events/ci-generic-sensor.yml`) receives Forgejo push
+webhooks at `https://webhooks-ardenone-cluster.ardenone.com/ci-push`. How a repo
+is ported: `declarative-config/docs/spot-exit/ci-skeleton.md`.
 
-```bash
-# Submit manually (replace <template-name> with the ai-code-battle Pages-deploy template)
-kubectl --kubeconfig=/home/coding/.kube/iad-ci.kubeconfig create -f - <<EOF
-apiVersion: argoproj.io/v1alpha1
-kind: Workflow
-metadata:
-  generateName: acb-deploy-pages-manual-
-  namespace: argo-workflows
-spec:
-  workflowTemplateRef:
-    name: <template-name>
-EOF
-```
+**ai-code-battle is not on that lane.** Its old iad-ci build and Pages
+templates (`acb-build`, `acb-bots-build`, `acb-site-pages-build`) are
+`declarative-config/docs/spot-exit/ci-move-list.md` row 57, **proposed RETIRE,
+awaiting operator approval**; its gates (`acb-engine-semantics-gate`,
+`acb-bot-protocol-conformance-gate`) are row 35, **NEEDS-PORT on
+ardenone-cluster**. Both are tracked by `declarat-33d4f455`. There is no
+agent write path to submit a workflow by hand; until a port lands, use the
+one-off local deploy in step 4.
 
 If a Cloudflare Pages Git integration is configured for the project, a push to `main` also
 triggers a build directly from Cloudflare (independent of GitHub Actions).
@@ -105,7 +106,7 @@ Once deployed, the site is accessible at:
 # View the live site (canonical domain)
 curl -I https://ai-code-battle.pages.dev
 
-# Inspect recent Argo Workflow runs on iad-ci
-kubectl --kubeconfig=/home/coding/.kube/iad-ci.kubeconfig \
-  get workflows -n argo-workflows --sort-by=.metadata.creationTimestamp | tail -10
+# Inspect recent Argo Workflow runs on the ardenone-cluster ci lane (read-only)
+kubectl --server=http://traefik-ardenone-cluster:8001 \
+  -n ci get workflows --sort-by=.metadata.creationTimestamp | tail -10
 ```
