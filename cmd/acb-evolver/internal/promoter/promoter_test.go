@@ -140,6 +140,18 @@ func TestEncryptAESGCM_InvalidKey(t *testing.T) {
 	}
 }
 
+func TestDefaultConfigDisablesArgoPromotion(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.ArgoWorkflowServer != "" {
+		t.Fatalf("default Argo workflow server = %q, want unset", cfg.ArgoWorkflowServer)
+	}
+
+	p := &Promoter{cfg: cfg}
+	if err := p.ensureArgoWorkflowConfigured(); err == nil {
+		t.Fatal("expected promotion to fail closed when Argo workflow server is unset")
+	}
+}
+
 // ── manifest templates ────────────────────────────────────────────────────────
 
 func TestManifestTemplates_Execute(t *testing.T) {

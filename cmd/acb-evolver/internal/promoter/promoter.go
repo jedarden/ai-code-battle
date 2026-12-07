@@ -85,8 +85,8 @@ type Config struct {
 	// Lowest-rated bots are retired when the cap is exceeded.
 	PopCap int
 
-	// ArgoWorkflowServer is the Argo Workflow API server URL,
-	// e.g. "https://argo-ci.ardenone.com".
+	// ArgoWorkflowServer is the Argo Workflow API server URL. It must be
+	// supplied explicitly by a deployment; an empty value disables promotion.
 	ArgoWorkflowServer string
 
 	// ArgoWorkflowNamespace is the namespace where workflows run.
@@ -120,8 +120,8 @@ func DefaultConfig() Config {
 		DeployWaitTimeout:       10 * time.Minute,
 		RatingThreshold:         800.0,
 		PopCap:                  50,
-		ArgoWorkflowServer:      "https://argo-ci.ardenone.com",
-		ArgoWorkflowNamespace:   "argo-workflows",
+		ArgoWorkflowServer:      "",
+		ArgoWorkflowNamespace:   "ci",
 		ArgoWorkflowAuthToken:   "",
 		BotRepo:                 "https://forgejo.ardenone.com/ai-code-battle/ai-code-battle.git",
 		BotBranch:               "master",
@@ -151,6 +151,10 @@ type PromotionResult struct {
 
 // Promote deploys a validated candidate as a live evolved bot.
 func (p *Promoter) Promote(ctx context.Context, program *db.Program) (*PromotionResult, error) {
+	if err := p.ensureArgoWorkflowConfigured(); err != nil {
+		return nil, err
+	}
+
 	botName := fmt.Sprintf("acb-evo-%d", program.ID)
 	_ = fmt.Sprintf("%s/%s:latest", p.cfg.Registry, botName) // image ref built by Argo workflow
 	endpoint := fmt.Sprintf("http://%s:%d", botName, botPort)
@@ -770,8 +774,8 @@ func (p *Promoter) removeK8sManifests(ctx context.Context, botName, commitMsg st
 // triggerArgoWorkflow submits the acb-evolved-bot-deploy WorkflowTemplate
 // with parameters for the bot being promoted. Returns the workflow name.
 func (p *Promoter) triggerArgoWorkflow(ctx context.Context, botName, secret string, program *db.Program) (string, error) {
-	if p.cfg.ArgoWorkflowServer == "" {
-		return "", fmt.Errorf("argo workflow server not configured")
+	if err := p.ensureArgoWorkflowConfigured(); err != nil {
+		return "", err
 	}
 
 	// Build workflow submission parameters.
@@ -845,8 +849,8 @@ func (p *Promoter) triggerArgoWorkflow(ctx context.Context, botName, secret stri
 // waitForWorkflowCompletion polls the Argo Workflow API until the workflow
 // completes (success or failure) or times out.
 func (p *Promoter) waitForWorkflowCompletion(ctx context.Context, wfName string) error {
-	if p.cfg.ArgoWorkflowServer == "" {
-		return fmt.Errorf("argo workflow server not configured")
+	if err := p.ensureArgoWorkflowConfigured(); err != nil {
+		return err
 	}
 
 	deadline := time.Now().Add(30 * time.Minute)
@@ -884,6 +888,16 @@ func (p *Promoter) waitForWorkflowCompletion(ctx context.Context, wfName string)
 			}
 		}
 	}
+}
+
+func (p *Promoter) ensureArgoWorkflowConfigured() error {
+	if strings.TrimSpace(p.cfg.ArgoWorkflowServer) == "" {
+		return fmt.Errorf("argo workflow server not configured; promotion is disabled")
+	}
+	if strings.TrimSpace(p.cfg.ArgoWorkflowNamespace) == "" {
+		return fmt.Errorf("argo workflow namespace not configured; promotion is disabled")
+	}
+	return nil
 }
 
 // getWorkflowStatus fetches the current status and phase of a workflow.

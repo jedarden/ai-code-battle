@@ -54,8 +54,8 @@ echo ""
 # from the repo root therefore ships frontend-only: every /api and /r2 route
 # falls through to the SPA fallback with no warning. Run the deploy from web/,
 # where dist/ and functions/ are siblings — the same shape the CI deploy uses
-# (declarative-config k8s/iad-ci/argo-workflows/acb-site-pages-build
-# -workflowtemplate.yml). Pinned by web/src/lib/deploy-packaging.test.ts.
+# (declarative-config k8s/ardenone-cluster/ci/website-build-workflowtemplate.yml).
+# Pinned by web/src/lib/deploy-packaging.test.ts.
 if [ ! -f "web/functions/api/[[path]].ts" ] || [ ! -f "web/functions/r2/[[path]].ts" ]; then
     echo -e "${RED}ERROR: a Pages Function catch-all is missing from web/functions/${NC}"
     echo "Both web/functions/api/[[path]].ts and web/functions/r2/[[path]].ts must exist;"
